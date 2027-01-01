@@ -506,7 +506,6 @@
     import {
       getAuth,
       signInAnonymously,
-      signInWithCustomToken,
       GoogleAuthProvider,
       signInWithPopup,
       onAuthStateChanged
@@ -529,43 +528,41 @@
     let auth = null;
     let unsubscribeLoans = null;
     let activeLoanIdForDelete = null;
-    const appId = typeof __app_id !== 'undefined' ? __app_id : 'prestacontrol-app';
+    const appId = 'prestacontrol-app';
 
-    // Initialize Firebase safely
+    // Initialize Firebase with your project credentials
+    const firebaseConfig = {
+      apiKey: "AIzaSyDTJHu_UfevHgNWG_P0Jo1lwOWNM2NeF6A",
+      authDomain: "prestacontrol-37412.firebaseapp.com",
+      projectId: "prestacontrol-37412",
+      storageBucket: "prestacontrol-37412.firebasestorage.app",
+      messagingSenderId: "424270810057",
+      appId: "1:424270810057:web:dd89c17c3f782f0d1af618"
+    };
+
     try {
-      const firebaseConfig = typeof __firebase_config !== 'undefined'
-        ? JSON.parse(__firebase_config)
-        : null;
+      const app = initializeApp(firebaseConfig);
+      db = getFirestore(app);
+      auth = getAuth(app);
 
-      if (firebaseConfig) {
-        const app = initializeApp(firebaseConfig);
-        db = getFirestore(app);
-        auth = getAuth(app);
+      onAuthStateChanged(auth, (user) => {
+        currentUser = user;
+        updateSyncUI(user);
+        if (user) {
+          subscribeToLoans(user.uid);
+        }
+      });
 
-        onAuthStateChanged(auth, (user) => {
-          currentUser = user;
-          updateSyncUI(user);
-          if (user) {
-            subscribeToLoans(user.uid);
+      (async () => {
+        try {
+          if (!auth.currentUser) {
+            await signInAnonymously(auth);
           }
-        });
-
-        // RULE 3: Authenticate immediately
-        (async () => {
-          try {
-            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-              await signInWithCustomToken(auth, __initial_auth_token);
-            } else {
-              await signInAnonymously(auth);
-            }
-          } catch (err) {
-            console.error("Auth error:", err);
-            updateSyncUI(null, true);
-          }
-        })();
-      } else {
-        updateSyncUI(null, false, true);
-      }
+        } catch (err) {
+          console.error("Auth error:", err);
+          updateSyncUI(null, true);
+        }
+      })();
     } catch (e) {
       console.error("Firebase init failed:", e);
       updateSyncUI(null, false, true);
@@ -597,15 +594,12 @@
       if (!db || !uid) return;
       if (unsubscribeLoans) unsubscribeLoans();
 
-      // RULE 1: Strict private path per user
       const loansRef = collection(db, 'artifacts', appId, 'users', uid, 'loans');
-      // RULE 2: Simple query without orderBy/where
       unsubscribeLoans = onSnapshot(loansRef, (snapshot) => {
         const loaded = [];
         snapshot.forEach((docSnap) => {
           loaded.push({ id: docSnap.id, ...docSnap.data() });
         });
-        // Sort in JS memory (newest first)
         loans = loaded.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
         renderAll();
       }, (error) => {
@@ -616,7 +610,6 @@
 
     async function saveLoanToCloud(loanObj) {
       if (!db || !currentUser) {
-        // Fallback in-memory
         const idx = loans.findIndex(l => l.id === loanObj.id);
         if (idx >= 0) loans[idx] = loanObj;
         else loans.unshift(loanObj);
@@ -710,7 +703,7 @@
         document.getElementById('calcInstallmentLabel').textContent = 'Monto de cuota';
       } else {
         installment = interestPerPeriod;
-        totalToPay = amount + interestPerPeriod; // Capital + 1st period interest
+        totalToPay = amount + interestPerPeriod;
         document.getElementById('calcInstallmentLabel').textContent = 'Cuota solo interés';
       }
 
@@ -852,7 +845,6 @@
       document.getElementById('kpiTotalRecovered').textContent = formatMoney(totalRecovered);
       document.getElementById('kpiPaymentsCount').textContent = `${paymentsCount} pago${paymentsCount === 1 ? '' : 's'} registrado${paymentsCount === 1 ? '' : 's'}`;
 
-      // Sort alerts by nextDueDate ascending
       alerts.sort((a, b) => (a.loan.nextDueDate || '').localeCompare(b.loan.nextDueDate || ''));
       const alertsEl = document.getElementById('dashboardAlerts');
 
@@ -1032,7 +1024,6 @@
       if (concept.toLowerCase().includes('capital')) {
         remainingCapital = Math.max(0, remainingCapital - amount);
       } else if (loan.mode === 'cuotas') {
-        // Reduce capital proportionally
         const ratio = loan.principal / Math.max(1, loan.totalToPay);
         remainingCapital = Math.max(0, remainingCapital - (amount * ratio));
       }
